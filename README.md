@@ -52,6 +52,12 @@ Export OTEL metrics:
 mailops check example.com --otel-endpoint http://localhost:4318
 ```
 
+Watch a domain while you change its DNS or mail server:
+
+```bash
+mailops check example.com --watch --until-ok --interval 5s
+```
+
 ## Installation
 
 `mailops` requires Go 1.26 or newer and selects the patched Go 1.26.5
@@ -112,6 +118,11 @@ also accept comma-separated values.
 | `--json` | false | Emit JSON instead of terminal output. |
 | `--yaml` | false | Emit YAML instead of terminal output. |
 | `--prom` | false | Emit Prometheus text exposition. |
+| `--watch` | false | Rerun the check until interrupted. |
+| `--interval <duration>` | `5s` | Wait between watch iterations. |
+| `--watch-timeout <duration>` | `0` | Stop watching after this duration (`0` = unlimited). |
+| `--max-iterations <n>` | `0` | Stop watching after this many iterations (`0` = unlimited). |
+| `--until-ok` | false | Stop once the check is healthy; implies `--watch`. |
 
 The three output flags are mutually exclusive. `--otel-endpoint` is
 independent of the selected local output format. If its URL does not end in
@@ -298,6 +309,34 @@ breaking changes increment its major component. Common finding severity
 constants are `info`, `warn`, `critical`, and `error`. Integration adapters
 belong in the consuming product, so the standalone tool and its public engine
 remain reusable.
+
+## Watch mode
+
+`--watch` reruns the whole check (every domain) until it is interrupted with
+Ctrl-C or `SIGTERM`, which stop the watch cleanly between or during
+iterations. It is useful while publishing new DNS records, rotating an SMTP
+certificate, or waiting for a blocklist delisting.
+
+```bash
+mailops check example.com --watch
+mailops check example.com --watch --interval 30s --max-iterations 10
+mailops check example.com --until-ok --watch-timeout 15m --smtp
+mailops check example.com --watch --json | jq -c '{iteration, healthy}'
+```
+
+- `--interval` must be greater than zero; the default is `5s`.
+- `--until-ok` implies `--watch` and stops at the first iteration that is
+  healthy, meaning below the `--fail-on` threshold (exit code `0`).
+- `--watch-timeout` and `--max-iterations` are safety rails for long rollouts.
+  If `--until-ok` is still unhealthy when either is reached, `mailops` prints
+  `condition not healthy ...` to standard error.
+- The exit code is the exit code of the last completed iteration. An
+  iteration interrupted by Ctrl-C is discarded.
+- Terminal output prints a `[YYYY-MM-DD HH:MM:SS] iteration N` header before
+  each normal report. `--json` emits one compact JSON object per line and
+  `--yaml` one `---` document per iteration, each with `timestamp` (UTC,
+  RFC 3339), `iteration`, `healthy`, and `reports`.
+- `--prom` and `--otel-endpoint` are not supported with `--watch`.
 
 ## Batch and YAML configuration
 

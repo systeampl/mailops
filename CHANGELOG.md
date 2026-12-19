@@ -5,6 +5,16 @@ Semantic Versioning.
 
 ## [Unreleased]
 
+### Added
+
+- watch mode for `check`, matching `certops` and `dnsops`: `--watch`,
+  `--interval` (default `5s`), `--watch-timeout`, `--max-iterations`, and
+  `--until-ok` (stops once the check is below the `--fail-on` threshold).
+  Ctrl-C and `SIGTERM` end the watch cleanly with the exit code of the last
+  completed iteration. JSON and YAML watch output wrap each iteration with
+  `timestamp`, `iteration`, and `healthy`; `--prom` and `--otel-endpoint` are
+  rejected with `--watch`
+
 ## [0.3.0] - 2026-12-19
 
 ### Changed

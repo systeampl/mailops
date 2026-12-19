@@ -57,6 +57,11 @@ Common options:
   --timeout <duration>    Overall timeout, e.g. 10s
   --fail-on <level>       Exit non-zero on warn, critical, or error (default critical)
   --otel-endpoint <url>   Export OTLP/HTTP metrics, e.g. http://localhost:4318
+  --watch                 Rerun the check until interrupted
+  --interval <duration>   Watch interval (default 5s)
+  --watch-timeout <dur>   Maximum watch duration (0 = unlimited)
+  --max-iterations <n>    Maximum watch iterations (0 = unlimited)
+  --until-ok              Stop once the check is healthy; implies --watch
   --json                  Emit JSON
   --yaml                  Emit YAML
   --prom                  Emit Prometheus metrics`)

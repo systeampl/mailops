@@ -358,7 +358,7 @@ func printRawReport(report mailcheck.Report) {
 		{"dmarc", "policy", statusColor(emptyDash(report.DMARC.EffectivePolicy)), statusColor(dmarcPolicyStatus(report.DMARC.EffectivePolicy))},
 		{"dmarc", "source", emptyDash(report.DMARC.PolicyDomain), "info"},
 		{"dmarc", "rua", fmt.Sprintf("%d", len(report.DMARC.RUA)), statusColor(okWarn(len(report.DMARC.RUA) > 0))},
-		{"dnssec", "authenticated", yesNo(report.DNSSEC.Secure), statusColor(okWarn(report.DNSSEC.Secure))},
+		{"dnssec", "authenticated", yesNo(report.DNSSEC.Secure), statusColor(dnssecStatus(report.DNSSEC))},
 		{"dane", "tlsa", daneCell(report), statusColor(daneStatus(report))},
 		{"dkim", "valid_selectors", fmt.Sprintf("%d/%d", report.RecordCounts.DKIM, len(report.DKIM)), statusColor(dkimStatus(report))},
 		{"mta-sts", "policy", mtaSTSCell(report), statusColor(mtaSTSStatus(report))},
@@ -399,6 +399,24 @@ func daneCell(report mailcheck.Report) string {
 		}
 	}
 	return fmt.Sprintf("%d/%d", present, len(report.DANE))
+}
+
+// dnssecStatus mirrors dnsSECFindings so the table never disagrees with the
+// summary: an unsigned domain is info, a failed or unauthenticated signed
+// domain is warn.
+func dnssecStatus(report mailcheck.DNSSECReport) string {
+	switch {
+	case report.Error != "":
+		return "warn"
+	case !report.Checked:
+		return "info"
+	case report.Secure:
+		return "ok"
+	case report.Signed:
+		return "warn"
+	default:
+		return "info"
+	}
 }
 
 func daneStatus(report mailcheck.Report) string {

@@ -136,3 +136,21 @@ func TestFindingAndCompactMXHelpers(t *testing.T) {
 		t.Fatal("unexpected compact MX output")
 	}
 }
+
+func TestDNSSECStatusMatchesFindingSeverity(t *testing.T) {
+	cases := []struct {
+		report mailcheck.DNSSECReport
+		want   string
+	}{
+		{mailcheck.DNSSECReport{Checked: true, Secure: true, Signed: true}, "ok"},
+		{mailcheck.DNSSECReport{Checked: true}, "info"},
+		{mailcheck.DNSSECReport{Checked: true, Signed: true}, "warn"},
+		{mailcheck.DNSSECReport{Error: "timeout"}, "warn"},
+		{mailcheck.DNSSECReport{}, "info"},
+	}
+	for _, tc := range cases {
+		if got := dnssecStatus(tc.report); got != tc.want {
+			t.Fatalf("dnssecStatus(%+v) = %q, want %q", tc.report, got, tc.want)
+		}
+	}
+}

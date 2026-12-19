@@ -5,6 +5,8 @@ Semantic Versioning.
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-19
+
 ### Changed
 
 - aligned CI, releases, dependency updates, security guidance, and build
@@ -14,6 +16,12 @@ Semantic Versioning.
 
 ### Fixed
 
+- the `dnssec authenticated` table row now uses the same severity as the
+  DNSSEC finding: an unsigned domain shows `info` (it showed `warn` while the
+  summary counted no warning); signed but unauthenticated or failed lookups
+  stay `warn`
+- `golang.org/x/net` v0.57.0 -> v0.64.0 (GO-2026-7051); the minimum Go
+  version is now 1.26, the CI matrix drops 1.25
 - removed dead probe code and simplified MTA-STS wildcard normalization found
   by Staticcheck
 
@@ -47,6 +55,7 @@ Semantic Versioning.
 - Initial standalone mail policy, reputation, SMTP/MDA, Prometheus, and OTLP
   implementation.
 
-[Unreleased]: https://github.com/systeampl/mailops/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/systeampl/mailops/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/systeampl/mailops/releases/tag/v0.3.0
 [0.2.0]: https://github.com/systeampl/mailops/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/systeampl/mailops/releases/tag/v0.1.0

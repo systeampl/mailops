@@ -6,8 +6,10 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"os/signal"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	mailcheck "github.com/systeampl/mailops/pkg/mailops"
@@ -16,20 +18,23 @@ import (
 
 func runCheck(args []string) {
 	args = normalizeFlagArgs(args, map[string]bool{
-		"--timeout":       true,
-		"--fail-on":       true,
-		"--otel-endpoint": true,
-		"--resolver":      true,
-		"--domains-file":  true,
-		"--config":        true,
-		"--profile":       true,
-		"--selector":      true,
-		"--rbl":           true,
-		"--domainbl":      true,
-		"--smtp-host":     true,
-		"--smtp-port":     true,
-		"--mda-host":      true,
-		"--mda-port":      true,
+		"--timeout":        true,
+		"--fail-on":        true,
+		"--otel-endpoint":  true,
+		"--resolver":       true,
+		"--domains-file":   true,
+		"--config":         true,
+		"--profile":        true,
+		"--selector":       true,
+		"--rbl":            true,
+		"--domainbl":       true,
+		"--smtp-host":      true,
+		"--smtp-port":      true,
+		"--mda-host":       true,
+		"--mda-port":       true,
+		"--interval":       true,
+		"--watch-timeout":  true,
+		"--max-iterations": true,
 	})
 	fs := flag.NewFlagSet("check", flag.ExitOnError)
 	jsonOut := fs.Bool("json", false, "emit JSON")
@@ -50,6 +55,11 @@ func runCheck(args []string) {
 	domainsFile := fs.String("domains-file", "", "read additional domains from a line-oriented file")
 	configFile := fs.String("config", "", "read batch/check defaults from a YAML file")
 	allowPrivateTargets := fs.Bool("allow-private-targets", false, "allow active probes to private, loopback, link-local, and special-use addresses")
+	watch := fs.Bool("watch", false, "rerun the check until interrupted")
+	interval := fs.Duration("interval", 5*time.Second, "watch interval")
+	watchTimeout := fs.Duration("watch-timeout", 0, "maximum watch duration (0 = unlimited)")
+	maxIterations := fs.Int("max-iterations", 0, "maximum watch iterations (0 = unlimited)")
+	untilOK := fs.Bool("until-ok", false, "in watch mode, stop automatically once the check is healthy")
 	var profiles stringListFlag
 	var selectors stringListFlag
 	var rbls stringListFlag
@@ -99,6 +109,16 @@ func runCheck(args []string) {
 	if !validFailOn(*failOn) {
 		fatal("invalid --fail-on: expected warn, critical, or error")
 	}
+	watchCfg, err := normalizeWatchConfig(*watch, *untilOK, *interval, *watchTimeout, *maxIterations)
+	if err != nil {
+		fatal(err.Error())
+	}
+	if watchCfg.Enabled && *promOut {
+		fatal("--prom is not supported with --watch")
+	}
+	if watchCfg.Enabled && strings.TrimSpace(*otelEndpoint) != "" {
+		fatal("--otel-endpoint is not supported with --watch")
+	}
 	ports, err := parsePorts(smtpPorts, nil)
 	if err != nil {
 		fatal("invalid --smtp-port: " + err.Error())
@@ -128,40 +148,60 @@ func runCheck(args []string) {
 	if len(mdaPortValues) == 0 {
 		mdaPortValues = []int{143, 993, 110, 995}
 	}
-	reports := make([]mailcheck.Report, 0, len(domains))
-	exitCode := 0
-	for _, domain := range domains {
-		ctx, cancel := context.WithTimeout(context.Background(), timeout)
-		report := mailcheck.Run(ctx, mailcheck.Options{
-			Domain:              domain,
-			Profiles:            appliedProfiles,
-			DKIMSelectors:       selectors,
-			DKIMExplicit:        selectorsExplicit,
-			RBLServers:          rbls,
-			DomainBLServers:     domainBLs,
-			Timeout:             timeout,
-			Strict:              *strict,
-			CheckRBL:            !*noRBL,
-			CheckReputation:     *reputation,
-			CheckSMTP:           *smtp,
-			SMTPHosts:           smtpHosts,
-			SMTPPorts:           ports,
-			CheckOpenRelay:      *smtp && !*noOpenRelay,
-			CheckMDA:            *mda,
-			MDAHosts:            mdaHosts,
-			MDAExplicit:         mdaHostsExplicit,
-			MDAPorts:            mdaPortValues,
-			ResolverAddress:     *resolverAddress,
-			AllowPrivateTargets: *allowPrivateTargets,
-			DisableDNSSEC:       *noDNSSEC,
-			DisableDANE:         *noDANE,
-		})
-		cancel()
-		reports = append(reports, report)
-		if code := reportExitCode(report, *failOn); code > exitCode {
-			exitCode = code
+	runOnce := func(parent context.Context) ([]mailcheck.Report, int) {
+		reports := make([]mailcheck.Report, 0, len(domains))
+		exitCode := 0
+		for _, domain := range domains {
+			if parent.Err() != nil {
+				break
+			}
+			ctx, cancel := context.WithTimeout(parent, timeout)
+			report := mailcheck.Run(ctx, mailcheck.Options{
+				Domain:              domain,
+				Profiles:            appliedProfiles,
+				DKIMSelectors:       selectors,
+				DKIMExplicit:        selectorsExplicit,
+				RBLServers:          rbls,
+				DomainBLServers:     domainBLs,
+				Timeout:             timeout,
+				Strict:              *strict,
+				CheckRBL:            !*noRBL,
+				CheckReputation:     *reputation,
+				CheckSMTP:           *smtp,
+				SMTPHosts:           smtpHosts,
+				SMTPPorts:           ports,
+				CheckOpenRelay:      *smtp && !*noOpenRelay,
+				CheckMDA:            *mda,
+				MDAHosts:            mdaHosts,
+				MDAExplicit:         mdaHostsExplicit,
+				MDAPorts:            mdaPortValues,
+				ResolverAddress:     *resolverAddress,
+				AllowPrivateTargets: *allowPrivateTargets,
+				DisableDNSSEC:       *noDNSSEC,
+				DisableDANE:         *noDANE,
+			})
+			cancel()
+			reports = append(reports, report)
+			if code := reportExitCode(report, *failOn); code > exitCode {
+				exitCode = code
+			}
 		}
+		return reports, exitCode
 	}
+	if watchCfg.Enabled {
+		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+		emit := watchEmitter(os.Stdout, format, func(reports []mailcheck.Report) { printReports(reports, outputText) })
+		code, err := watchLoop(ctx, watchCfg, realWatchClock(), runOnce, emit)
+		stop()
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "mailops:", err)
+		}
+		if code != 0 {
+			os.Exit(code)
+		}
+		return
+	}
+	reports, exitCode := runOnce(context.Background())
 	exportCtx, exportCancel := context.WithTimeout(context.Background(), timeout)
 	defer exportCancel()
 	if err := exportReportsOTEL(exportCtx, *otelEndpoint, reports); err != nil {

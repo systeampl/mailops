@@ -20,6 +20,8 @@ Semantic Versioning.
   DNSSEC finding: an unsigned domain shows `info` (it showed `warn` while the
   summary counted no warning); signed but unauthenticated or failed lookups
   stay `warn`
+- `golang.org/x/net` v0.57.0 -> v0.64.0 (GO-2026-7051); the minimum Go
+  version is now 1.26, the CI matrix drops 1.25
 - removed dead probe code and simplified MTA-STS wildcard normalization found
   by Staticcheck
 

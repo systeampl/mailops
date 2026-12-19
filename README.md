@@ -54,7 +54,7 @@ mailops check example.com --otel-endpoint http://localhost:4318
 
 ## Installation
 
-`mailops` requires Go 1.25 or newer and selects the patched Go 1.26.5
+`mailops` requires Go 1.26 or newer and selects the patched Go 1.26.5
 toolchain declared in `go.mod`. Build it from the project directory:
 
 ```bash
